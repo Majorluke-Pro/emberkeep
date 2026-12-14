@@ -214,7 +214,7 @@ details.help b{color:var(--ink)}
 <script>
 {
 const $=s=>document.querySelector(s);
-const BUILD='5';
+const BUILD='6';
 $('#ver').textContent='Version '+BUILD;
 if(/github\.io$/.test(location.hostname)){fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const BUILD='([^']+)'/);if(m&&m[1]!==BUILD&&!location.search.includes('v='+m[1]))location.replace(location.pathname+'?v='+m[1])}).catch(()=>{})}
 const app=$('#app'),cv=$('#cv'),ctx=cv.getContext('2d');
@@ -629,23 +629,33 @@ function kill(e,src){
 function sparks(x,y,n,cols,sp,w=.035){for(let i=0;i<n;i++){const an=Math.random()*TAU,v=sp*(.5+Math.random()*.7);G.pa.push({k:'s',x,y,vx:Math.cos(an)*v,vy:Math.sin(an)*v-sp*.2,g:3,life:.22+Math.random()*.15,max:.37,c:cols[i%cols.length],s:w})}}
 function puff(x,y,n,cols,sp,life,size,grav=0){for(let i=0;i<n;i++){const an=Math.random()*TAU,v=sp*(.3+Math.random()*.7);G.pa.push({k:'d',x,y,vx:Math.cos(an)*v,vy:Math.sin(an)*v-sp*.3,g:grav,life:life*(.6+Math.random()*.6),max:life,c:cols[i%cols.length],s:size*(.6+Math.random()*.8)})}}
 
+/* shared targeting: every shot in flight books its damage on the enemy (e.inc),
+   so other towers skip enemies that are already as good as dead */
+const effDmg=(e,amt,type)=>type==='phys'?amt*(1-(e.D.armor||0)):type==='magic'?amt*(1-(e.D.mr||0)):amt;
+const doomed=e=>(e.inc||0)>=e.hp;
+function book(p,e,type){p.tg=e;p.inc=effDmg(e,p.dmg,type);e.inc=(e.inc||0)+p.inc}
+function unbook(p){if(p.inc&&p.tg){p.tg.inc=Math.max(0,(p.tg.inc||0)-p.inc)}p.inc=0}
 function target(t,excl){
- const D=TW[t.type],R=D.range[t.lvl],R2=R*R;let best=null,bv=-Infinity;
+ const D=TW[t.type],R=D.range[t.lvl],R2=R*R;let best=null,bv=-Infinity,spare=null,sv=-Infinity;
  for(const e of G.en){if(e.dead||e===excl||(e.D.fly&&!D.air))continue;const dx=e.x-t.x,dy=e.y-t.y,d2=dx*dx+dy*dy;if(d2>R2)continue;
-  const v=t.mode==='first'?e.d/e.P.len:t.mode==='last'?-e.d/e.P.len:t.mode==='strong'?e.hp:-d2;if(v>bv){bv=v;best=e}}
- return best;
+  const v=t.mode==='first'?e.d/e.P.len:t.mode==='last'?-e.d/e.P.len:t.mode==='strong'?e.hp:-d2;
+  if(doomed(e)){if(v>sv){sv=v;spare=e}}else if(v>bv){bv=v;best=e}}
+ t.aimOnly=!best&&spare;
+ return best||spare;
 }
+// a shot whose target already died picks the nearest living enemy that still needs hitting
+function retarget(p,air){let nx=null,nd=2.2*2.2;for(const o of G.en){if(o.dead||(o.D.fly&&!air)||doomed(o)||(p.hit&&p.hit.has(o)))continue;const q=(o.x-p.x)**2+(o.y-o.h-p.y)**2;if(q<nd){nd=q;nx=o}}return nx}
 function fire(t,e){
  t.kick=1;
  const D=TW[t.type],L=t.lvl,dmg=D.dmg[L],ca=Math.cos(t.ang),sa=Math.sin(t.ang),gy=t.y+.08;
  if(t.type==='archer'){const top=gy-.56-L*.1;const tg=[e];if(L===2){const e2=target(t,e);if(e2)tg.push(e2)}
   G.fx.push({k:'flash',x:t.x+ca*.25,y:top+sa*.2,r:.25,life:.1,max:.1,c:L===2?'255,170,60':'255,250,220'});
-  for(const q of tg)G.pr.push({k:'arrow',lv:L,x:t.x+ca*.2,y:top+sa*.2,tg:q,spd:10+L*1.5,dmg,dt:'phys',src:t});sfx('arrow')}
- else if(t.type==='ballista'){const sx=t.x+ca*.45,sy=gy-.2+sa*.45;G.pr.push({k:'bolt',lv:L,x:sx,y:sy,tg:e,spd:16+L*2,dmg,dt:'pierce',src:t,hit:L===2?new Set():null});t.rec=1;puff(sx,sy,3+L*2,L===2?['#ffe27a','#fff']:['#d9cbb0','#fff'],1.2,.3,.06);sfx('bolt')}
- else if(t.type==='frost'){const H=.95+L*.13,sy=gy-.06-H;G.pr.push({k:'shard',lv:L,x:t.x,y:sy,tg:e,spd:7+L,dmg,dt:'magic',slow:D.slow[L],spl:L===2?.95:0,src:t});G.fx.push({k:'flash',x:t.x,y:sy,r:.3+L*.1,life:.12,max:.12,c:'200,245,255'});sfx('frost')}
+  for(const q of tg){const pr={k:'arrow',lv:L,x:t.x+ca*.2,y:top+sa*.2,spd:10+L*1.5,dmg,dt:'phys',src:t,air:!!D.air};book(pr,q,'phys');G.pr.push(pr)}sfx('arrow')}
+ else if(t.type==='ballista'){const sx=t.x+ca*.45,sy=gy-.2+sa*.45;{const pr={k:'bolt',lv:L,x:sx,y:sy,spd:16+L*2,dmg,dt:'pierce',src:t,air:!!D.air,hit:L===2?new Set():null};book(pr,e,'pierce');G.pr.push(pr)}t.rec=1;puff(sx,sy,3+L*2,L===2?['#ffe27a','#fff']:['#d9cbb0','#fff'],1.2,.3,.06);sfx('bolt')}
+ else if(t.type==='frost'){const H=.95+L*.13,sy=gy-.06-H;{const pr={k:'shard',lv:L,x:t.x,y:sy,spd:7+L,dmg,dt:'magic',slow:D.slow[L],spl:L===2?.95:0,src:t,air:!!D.air};book(pr,e,'magic');G.pr.push(pr)}G.fx.push({k:'flash',x:t.x,y:sy,r:.3+L*.1,life:.12,max:.12,c:'200,245,255'});sfx('frost')}
  else if(t.type==='cannon'){const R=.3+L*.07;let sx=t.x+ca*R,sy=gy-.31-L*.04+sa*R;if(L===2){t.bar=!t.bar;const o=(t.bar?1:-1)*.12;sx+=-sa*o;sy+=ca*o}
   const T=.45+Math.hypot(e.x-sx,e.y-sy)*.09;let tx=e.x,ty=e.y;if(!e.D.fly){const q=posAt(e.P,e.d+e.cs*T);tx=q.x-q.dy*e.off;ty=q.y+q.dx*e.off}
-  G.pr.push({k:'ball',lv:L,sx,sy,x:sx,y:sy,tx,ty,t:0,T,dmg,spl:D.splash[L],src:t,z:0,burn:L===2?10:0});t.rec=1;sfx('cannon');
+  {const pr={k:'ball',lv:L,sx,sy,x:sx,y:sy,tx,ty,t:0,T,dmg,spl:D.splash[L],src:t,z:0,burn:L===2?10:0};book(pr,e,'phys');G.pr.push(pr)}t.rec=1;sfx('cannon');
   G.fx.push({k:'flash',x:sx,y:sy,r:.28+L*.08,life:.12,max:.12,c:L===2?'255,120,40':'255,225,150'});puff(sx,sy,4+L*2,['#e8e4da','#b9b4a8','#8f8a80'],1,.55,.09+L*.02,-.4)}
  else if(t.type==='tesla'){const H=.6+L*.1,hit=new Set();let cur=e,d=dmg;const pts=[{x:t.x,y:gy-H-.15}];
   const sp=L===2?['#efe2ff','#b07cff','#ffffff']:L===1?['#e6fbff','#7fd3ff','#ffffff']:['#e6fbff','#7fd3ff'];
@@ -655,7 +665,7 @@ function fire(t,e){
   const sx=t.x,sy=gy-.5-L*.06;for(let i=0;i<3+L;i++){const f=.6+Math.random()*.5;G.pa.push({k:'f',lv:L,x:sx,y:sy,vx:(e.x-sx)*f*2.6+(Math.random()-.5),vy:(e.y-e.h-sy)*f*2.6+(Math.random()-.5),g:0,life:.38,max:.38,s:.13+L*.03+Math.random()*.08})}sfx('flame')}
 }
 function hitProj(p){
- const e=p.tg;if(e.dead)return;const hx=e.x,hy=e.y-e.h,L=p.lv||0;
+ unbook(p);const e=p.tg;if(e.dead)return;const hx=e.x,hy=e.y-e.h,L=p.lv||0;
  if(p.k==='shard'){hurt(e,p.dmg,'magic',p.src);sparks(hx,hy,4+L*2,['#ffffff','#bdf0ff'],3.5);const app=o=>{o.slow=Math.max(o.slow,p.slow);o.slowT=Math.max(o.slowT,1.6)};app(e);
   puff(hx,hy,5+L*3,['#ffffff','#dff7ff','#8fd6f2'],1.4+L*.4,.35,.05);
   if(p.spl){G.fx.push({k:'nova',x:e.x,y:e.y,r:p.spl,life:.4,max:.4});for(const o of G.en)if(o!==e&&!o.dead&&(o.x-e.x)**2+(o.y-e.y)**2<p.spl*p.spl){hurt(o,p.dmg*.5,'magic',p.src,true);app(o)}}}
@@ -692,7 +702,7 @@ function step(dt){
  for(const t of g.tw){
   t.cd-=dt;if(t.rec>0)t.rec=Math.max(0,t.rec-dt*4);if(t.kick>0)t.kick=Math.max(0,t.kick-dt*7);if(t.born>0)t.born-=dt;if(t.lvT>0)t.lvT-=dt;
   const e=target(t);
-  if(e){const an=Math.atan2(e.y-t.y,e.x-t.x),dd=((an-t.ang+PI*3)%TAU)-PI;t.ang+=dd*Math.min(1,dt*14);if(t.cd<=0){fire(t,e);t.cd=TW[t.type].rate[t.lvl]}}
+  if(e){const an=Math.atan2(e.y-t.y,e.x-t.x),dd=((an-t.ang+PI*3)%TAU)-PI;t.ang+=dd*Math.min(1,dt*14);if(t.cd<=0){if(t.aimOnly)t.cd=0;else{fire(t,e);t.cd=TW[t.type].rate[t.lvl]}}}
   else if(t.cd<0)t.cd=0;
  }
  for(const p of g.pr){
@@ -700,7 +710,8 @@ function step(dt){
   if(p.k==='ball'){p.t+=dt;const f=Math.min(1,p.t/p.T);p.x=p.sx+(p.tx-p.sx)*f;p.y=p.sy+(p.ty-p.sy)*f;p.z=Math.sin(f*PI)*(.6+p.T*.5);
    if(L===2&&Math.random()<dt*30)G.pa.push({k:'f',lv:1,x:p.x,y:p.y-p.z,vx:(Math.random()-.5)*.4,vy:-.4,life:.3,max:.3,s:.07});
    else if(L===1&&Math.random()<dt*20)G.pa.push({k:'d',x:p.x,y:p.y-p.z,vx:0,vy:-.3,life:.3,max:.3,c:'#ffe38a',s:.03});
-   if(f>=1){p.done=true;explode(p.tx,p.ty,p.spl,p.dmg,'phys',p.src,false,L,p.burn);g.shake=Math.max(g.shake,.08+L*.04)}continue}
+   if(f>=1){p.done=true;unbook(p);explode(p.tx,p.ty,p.spl,p.dmg,'phys',p.src,false,L,p.burn);g.shake=Math.max(g.shake,.08+L*.04)}continue}
+  if(p.tg.dead&&!p.re){p.re=1;unbook(p);const n=retarget(p,p.air);if(n){book(p,n,p.dt)}}
   if(!p.tg.dead){p.lx=p.tg.x;p.ly=p.tg.y-p.tg.h}
   const tx=p.lx??p.x,ty=p.ly??p.y,dx=tx-p.x,dy=ty-p.y,dist=Math.hypot(dx,dy),mv=p.spd*dt;
   p.a=Math.atan2(dy,dx);
