@@ -118,6 +118,7 @@ details.help{background:#0f1a13;border-radius:14px;padding:12px 14px;font-size:1
 details.help summary{font:18px 'Lilita One',sans-serif;color:var(--ink);cursor:pointer;min-height:28px}
 details.help p{margin:8px 0 0}
 details.help b{color:var(--ink)}
+.ver{margin:0;text-align:center;font-size:13px;color:var(--dim);opacity:.8}
 .ghost{min-height:44px;border-radius:12px;border:2px solid rgba(231,194,106,.35);font:16px 'Lilita One',sans-serif;color:var(--dim);padding:0 16px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .row>*{flex:1}
@@ -203,6 +204,7 @@ details.help b{color:var(--ink)}
         <p>Progress is saved at the start of every wave, so you can close the page and continue later.</p>
       </details>
       <button class="ghost" id="sndBtn">Sound: on</button>
+      <p class="ver" id="ver"></p>
     </div>
   </section>
 
@@ -212,6 +214,9 @@ details.help b{color:var(--ink)}
 <script>
 {
 const $=s=>document.querySelector(s);
+const BUILD='3';
+$('#ver').textContent='Version '+BUILD;
+if(/github\.io$/.test(location.hostname)){fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const BUILD='([^']+)'/);if(m&&m[1]!==BUILD&&!location.search.includes('v='+m[1]))location.replace(location.pathname+'?v='+m[1])}).catch(()=>{})}
 const app=$('#app'),cv=$('#cv'),ctx=cv.getContext('2d');
 const COLS=9,ROWS=15,PI=Math.PI,TAU=PI*2;
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
