@@ -214,7 +214,7 @@ details.help b{color:var(--ink)}
 <script>
 {
 const $=s=>document.querySelector(s);
-const BUILD='4';
+const BUILD='5';
 $('#ver').textContent='Version '+BUILD;
 if(/github\.io$/.test(location.hostname)){fetch(location.pathname+'?check='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const BUILD='([^']+)'/);if(m&&m[1]!==BUILD&&!location.search.includes('v='+m[1]))location.replace(location.pathname+'?v='+m[1])}).catch(()=>{})}
 const app=$('#app'),cv=$('#cv'),ctx=cv.getContext('2d');
@@ -904,16 +904,20 @@ radial.addEventListener('click',ev=>{
 // canvas taps
 let down=null;
 cv.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()}});
-cv.addEventListener('pointerup',e=>{if(!down)return;const d=Math.hypot(e.clientX-down.x,e.clientY-down.y);down=null;if(d<14)tap(e.clientX,e.clientY)});
+cv.addEventListener('pointermove',e=>{if(down&&sel&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>=14)closeSel()});
+cv.addEventListener('pointercancel',()=>{down=null;if(sel)closeSel()});
+cv.addEventListener('pointerup',e=>{if(!down)return;const d=Math.hypot(e.clientX-down.x,e.clientY-down.y);down=null;if(d<14)tap(e.clientX,e.clientY);else if(sel)closeSel()});
+card.addEventListener('click',()=>{if(sel&&!sel.pend)closeSel()});
 function tap(x,y){
  if(!G||G.over||G.paused)return;ac();
  const r0=app.getBoundingClientRect();x-=r0.left;y-=r0.top;
  const wx=(x-OX)/S,wy=(y-OY)/S;
  if(G.aim){G.aim=false;$('#spMeteor').classList.remove('aim');G.cds.meteor=40;G.fx.push({k:'met',x:wx,y:wy,life:.6,T:.6,dmg:120+35*Math.max(1,G.wave)});return}
  const c=Math.floor(wx),r=Math.floor(wy),t=c>=0&&r>=0&&c<COLS&&r<ROWS?towerAt(c,r):null;
- if(t){if(sel&&sel.tw===t)closeSel();else openTower(t);return}
- if(buildable(c,r)){if(sel&&sel.kind==='build'&&sel.c===c&&sel.r===r)closeSel();else openBuild(c,r);return}
- closeSel();
+ // with a menu open, a tap anywhere else just closes it (another tower opens that tower)
+ if(sel){if(t&&sel.tw!==t)openTower(t);else closeSel();return}
+ if(t){openTower(t);return}
+ if(buildable(c,r)){openBuild(c,r);return}
 }
 
 // bottom bar
